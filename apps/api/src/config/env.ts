@@ -36,3 +36,10 @@ export function corsOrigins(): string[] | true {
   }
   return true; // dev: qualquer origem
 }
+
+// Rate limit: ligado em produção. THROTTLE_ENABLED=true/false força o comportamento (ex.: testar o limite no dev).
+export function isThrottleEnabled(): boolean {
+  const flag = process.env.THROTTLE_ENABLED;
+  if (flag === undefined || flag === '') return isProduction();
+  return flag === 'true';
+}

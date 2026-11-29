@@ -28,8 +28,13 @@ export class OlympicRankingController {
 
   @Public()
   @Get()
-  findByTournament(@Query('tournamentId', ParseIntPipe) tournamentId: number) {
-    return this.olympicRankingService.findByTournament(tournamentId);
+  findByTournament(
+    @Query('tournamentId', new ParseIntPipe({ optional: true }))
+    tournamentId?: number,
+  ) {
+    return tournamentId
+      ? this.olympicRankingService.findByTournament(tournamentId)
+      : this.olympicRankingService.findCurrent();
   }
 
   @Public()

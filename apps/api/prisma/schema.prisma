@@ -292,6 +292,11 @@ model Match {
   clockRunningSince DateTime?       // Preenchido enquanto o cronômetro está rodando
   winnerTeamId      Int?
 
+  // Mudança de programação: guarda o horário/local anteriores para o aviso "Horário alterado" no front
+  previousScheduledAt   DateTime?
+  previousLocationCourt String?   @db.VarChar(100)
+  scheduleChangedAt     DateTime?
+
   // Audit & Soft Delete
   createdAt         DateTime        @default(now())
   updatedAt         DateTime        @updatedAt

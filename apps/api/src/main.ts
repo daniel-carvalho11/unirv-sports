@@ -4,6 +4,7 @@ import { ValidationPipe } from '@nestjs/common';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { corsOrigins, isLoginEnabled, jwtSecret } from './config/env';
+import { validationExceptionFactory } from './common/validation-exception.factory';
 
 async function bootstrap() {
   // Falha cedo se a configuração obrigatória estiver ausente
@@ -21,6 +22,8 @@ async function bootstrap() {
       whitelist: true,
       forbidNonWhitelisted: true,
       transform: true,
+      // Erro por campo (`fields`), para o formulário dizer exatamente o que corrigir
+      exceptionFactory: validationExceptionFactory,
     }),
   );
 

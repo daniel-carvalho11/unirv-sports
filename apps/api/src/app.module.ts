@@ -16,12 +16,19 @@ import { AuthModule } from './auth/auth.module';
 import { RolesGuard } from './auth/guards/roles.guard';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
 import { RegistrationsModule } from './registrations/registrations.module';
+import { LiveEventsModule } from './live-events/live-events.module';
+import { isThrottleEnabled } from './config/env';
 
 @Module({
   imports: [
-    // Limite padrão por IP: 120 requisições/minuto (login e cadastro têm limites próprios, bem menores)
-    ThrottlerModule.forRoot([{ ttl: 60_000, limit: 120 }]),
+    // Limite padrão por IP: 120 requisições/minuto (login e cadastro têm limites próprios, bem menores).
+    // Desligado fora de produção: numa demonstração local todas as abas e perfis saem do mesmo IP.
+    ThrottlerModule.forRoot({
+      throttlers: [{ ttl: 60_000, limit: 120 }],
+      skipIf: () => !isThrottleEnabled(),
+    }),
     PrismaModule,
+    LiveEventsModule,
     AuthModule,
     AthleticsModule,
     SportsModule,

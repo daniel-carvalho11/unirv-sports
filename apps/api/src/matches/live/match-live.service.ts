@@ -2,7 +2,6 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
-  MessageEvent,
   NotFoundException,
 } from '@nestjs/common';
 import {
@@ -13,8 +12,8 @@ import {
   SportType,
   UserRole,
 } from '@prisma/client';
-import { Observable, Subject, map } from 'rxjs';
 import { PrismaService } from '../../prisma/prisma.service';
+import { LiveEventsService } from '../../live-events/live-events.service';
 import { elapsedSeconds, setsWon, withClock } from './match-clock';
 import {
   ClockAction,
@@ -47,18 +46,10 @@ type LiveMatch = Prisma.MatchGetPayload<{ include: typeof liveInclude }>;
 
 @Injectable()
 export class MatchLiveService {
-  // Canal em memória: cada alteração feita pela mesa é empurrada para quem está assistindo via SSE
-  private readonly updates$ = new Subject<
-    ReturnType<typeof withClock<LiveMatch>>
-  >();
-
-  constructor(private readonly prisma: PrismaService) {}
-
-  stream(): Observable<MessageEvent> {
-    return this.updates$.pipe(
-      map((match) => ({ type: 'match-update', data: match })),
-    );
-  }
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly liveEvents: LiveEventsService,
+  ) {}
 
   async findOfficiating(userId: number) {
     const matches = await this.prisma.match.findMany({
@@ -223,9 +214,10 @@ export class MatchLiveService {
     return this.publish(id);
   }
 
-  private async publish(id: number) {
+  // Cada alteração (mesa ou admin) é empurrada para quem está assistindo via SSE
+  async publish(id: number) {
     const match = withClock(await this.load(id));
-    this.updates$.next(match);
+    this.liveEvents.emit('match-update', match);
     return match;
   }
 

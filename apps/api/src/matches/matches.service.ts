@@ -1,12 +1,17 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { MatchStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateMatchDto } from './dto/create-match.dto';
 import { withClock } from './live/match-clock';
 import { UpdateMatchDto } from './dto/update-match.dto';
+import { MatchLiveService } from './live/match-live.service';
 
 @Injectable()
 export class MatchesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly matchLive: MatchLiveService,
+  ) {}
 
   async create(createMatchDto: CreateMatchDto) {
     const {
@@ -95,7 +100,7 @@ export class MatchesService {
   }
 
   async update(id: number, updateMatchDto: UpdateMatchDto) {
-    await this.findOne(id);
+    const current = await this.findOne(id);
     const {
       scheduledAt,
       tournamentSportId,
@@ -106,11 +111,28 @@ export class MatchesService {
       ...data
     } = updateMatchDto;
 
-    return this.prisma.match.update({
+    // Mudou horário ou local de um jogo que ainda não começou: guarda o valor anterior para o aviso no front
+    const newDate = scheduledAt ? new Date(scheduledAt) : undefined;
+    const dateChanged =
+      !!newDate && newDate.getTime() !== current.scheduledAt.getTime();
+    const courtChanged =
+      data.locationCourt !== undefined &&
+      data.locationCourt !== current.locationCourt;
+    const scheduleChange =
+      (dateChanged || courtChanged) && current.status === MatchStatus.SCHEDULED
+        ? {
+            previousScheduledAt: current.scheduledAt,
+            previousLocationCourt: current.locationCourt,
+            scheduleChangedAt: new Date(),
+          }
+        : {};
+
+    await this.prisma.match.update({
       where: { id },
       data: {
         ...data,
-        ...(scheduledAt && { scheduledAt: new Date(scheduledAt) }),
+        ...scheduleChange,
+        ...(newDate && { scheduledAt: newDate }),
         ...(tournamentSportId && {
           tournamentSport: { connect: { id: tournamentSportId } },
         }),
@@ -121,11 +143,10 @@ export class MatchesService {
           tableOfficial: { connect: { id: tableOfficialId } },
         }),
       },
-      include: {
-        homeTeam: { include: { athletics: true } },
-        awayTeam: { include: { athletics: true } },
-      },
     });
+
+    // Avisa na hora todo mundo que está com a home/painel aberto (antes a mudança só aparecia ao recarregar)
+    return this.matchLive.publish(id);
   }
 
   async remove(id: number) {

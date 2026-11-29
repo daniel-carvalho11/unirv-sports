@@ -1,70 +1,65 @@
 'use client';
 
-import React from 'react';
+import { useMemo } from 'react';
+import { MatchFromApi } from '@/lib/api';
+import { filterMatches, MatchFilterState } from '@/lib/matchFilters';
+import { MatchCard } from './MatchCard';
+import { MatchFilters } from './MatchFilters';
 
-const mockMatches = [
-  {
-    id: 1,
-    sport: 'Futsal Masculino',
-    time: 'Sábado, 14:00',
-    location: 'Ginásio Campus Rio Verde',
-    teamA: 'FAMERV (Medicina)',
-    teamB: 'GRIFO (Engenharia)',
-  },
-  {
-    id: 2,
-    sport: 'Vôlei Feminino',
-    time: 'Sábado, 15:30',
-    location: 'Ginásio Campus Rio Verde',
-    teamA: 'DIREITO UniRV',
-    teamB: 'ODONTO UniRV',
-  },
-];
+interface Props {
+  matches: MatchFromApi[];
+  loaded: boolean;
+  failed: boolean;
+  filters: MatchFilterState;
+  onFiltersChange: (next: MatchFilterState) => void;
+  sports: string[];
+  athletics: { acronym: string; name: string }[];
+  myAthletics: string | null;
+}
 
-export function NextMatchesSection() {
+// Calendário real (antes eram dois jogos fixos no código) com busca e filtros
+export function NextMatchesSection({ matches, loaded, failed, filters, onFiltersChange, sports, athletics, myAthletics }: Props) {
+  const filtered = useMemo(() => filterMatches(matches, filters), [matches, filters]);
+
   return (
-    <section id="jogos" className="py-20 px-4 bg-slate-950">
-      <div className="max-w-6xl mx-auto">
-        <div className="text-center md:text-left mb-12">
-          <h2 className="text-3xl font-black text-white tracking-tight">
-            Próximos Confrontos
-          </h2>
-          <p className="text-slate-400 mt-1 font-medium">
-            Fique por dentro das datas e horários da rodada
+    <section id="jogos" className="py-16 px-4 bg-slate-950 scroll-mt-28">
+      <div className="max-w-6xl mx-auto space-y-8">
+        <div>
+          <h2 className="text-3xl font-black text-white tracking-tight">Jogos e Resultados</h2>
+          <p className="text-slate-300 mt-1 font-medium">Encontre o jogo da sua atlética por modalidade, data ou nome.</p>
+        </div>
+
+        <MatchFilters
+          value={filters}
+          onChange={onFiltersChange}
+          sports={sports}
+          athletics={athletics}
+          resultCount={filtered.length}
+          myAthletics={myAthletics}
+        />
+
+        {!loaded ? (
+          <p className="text-slate-400 animate-pulse">Carregando jogos…</p>
+        ) : filtered.length === 0 ? (
+          <p className="text-base text-slate-300 text-center py-10 border border-dashed border-slate-700 rounded-2xl">
+            {failed
+              ? 'Não foi possível carregar os jogos agora. Tentando de novo automaticamente…'
+              : 'Nenhum jogo com esses filtros. Tente outra data ou clique em "Limpar filtros".'}
           </p>
-        </div>
-
-        <div className="grid md:grid-cols-2 gap-6">
-          {mockMatches.map((match) => (
-            <div
-              key={match.id}
-              className="bg-slate-900 rounded-2xl p-6 border border-slate-800 hover:border-slate-700 transition-all shadow-xl"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-slate-400 mb-6 pb-4 border-b border-slate-800">
-                <span className="text-unirv-green uppercase tracking-wider font-extrabold bg-unirv-green/10 px-2.5 py-1 rounded-md border border-unirv-green/20">
-                  {match.sport}
-                </span>
-                <span>{match.time} • {match.location}</span>
-              </div>
-
-              <div className="flex items-center justify-between my-2 text-center">
-                <div className="flex-1">
-                  <span className="block font-black text-lg text-white">
-                    {match.teamA}
-                  </span>
-                </div>
-                <div className="px-4 text-unirv-green font-black text-sm bg-slate-800/80 px-3 py-1 rounded-full border border-slate-700">
-                  VS
-                </div>
-                <div className="flex-1">
-                  <span className="block font-black text-lg text-white">
-                    {match.teamB}
-                  </span>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
+        ) : (
+          <div className="grid md:grid-cols-2 gap-5">
+            {filtered.map((match) => (
+              <MatchCard
+                key={match.id}
+                match={match}
+                highlight={
+                  !!myAthletics &&
+                  (match.homeTeam?.athletics.acronym === myAthletics || match.awayTeam?.athletics.acronym === myAthletics)
+                }
+              />
+            ))}
+          </div>
+        )}
       </div>
     </section>
   );

@@ -1,12 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { LOGIN_ENABLED } from '@/lib/launch';
 import {
   ApiError,
   clearSession,
-  getMatches,
   getProfile,
   getSports,
   MatchFromApi,
@@ -22,7 +21,13 @@ import {
   SportRegistration,
   updateRegistrationStatus,
 } from '@/lib/registrations';
-import { formatClock, mergeMatch, subscribeLiveMatches, useMatchClock } from '@/lib/matches';
+import { useLiveMatches } from '@/lib/matches';
+import { EMPTY_FILTERS, filterMatches, formatMatchDate, involves, MatchFilterState } from '@/lib/matchFilters';
+import { AthleticLogo } from '@/components/AthleticLogo';
+import { MatchCard } from '@/components/MatchCard';
+import { MatchFilters } from '@/components/MatchFilters';
+import { LiveStatusBadge } from '@/components/LiveStatusBadge';
+import { AdminPanel } from './AdminPanel';
 
 interface AthleticInfo {
   id: number;
@@ -41,7 +46,7 @@ interface UserData {
   athletics?: AthleticInfo | null;
 }
 
-type TabKey = 'overview' | 'matches' | 'sports' | 'pending' | 'roster' | 'officiating';
+type TabKey = 'overview' | 'matches' | 'sports' | 'pending' | 'roster' | 'officiating' | 'manage';
 
 const TAB_LABELS: Record<TabKey, string> = {
   overview: 'Visão Geral',
@@ -50,6 +55,7 @@ const TAB_LABELS: Record<TabKey, string> = {
   pending: 'Aprovações Pendentes',
   roster: 'Atletas da Atlética',
   officiating: 'Minhas Partidas',
+  manage: 'Gerenciar Jogos e Ranking',
 };
 
 // Cada perfil enxerga apenas as abas que fazem sentido para ele
@@ -58,7 +64,7 @@ const TABS_BY_ROLE: Record<UserRoleType, TabKey[]> = {
   REPRESENTATIVE: ['overview', 'matches', 'pending', 'roster'],
   TABLE_OFFICIAL: ['overview', 'officiating', 'matches'],
   VISITOR: ['overview', 'matches'],
-  ADMIN: ['overview', 'matches', 'sports'],
+  ADMIN: ['overview', 'matches', 'manage', 'sports'],
 };
 
 const ROLE_BADGE: Record<UserRoleType, { label: string; color: string; intro: string }> = {
@@ -102,80 +108,8 @@ const MATCH_STATUS_LABEL: Record<MatchFromApi['status'], string> = {
   CANCELED: 'Cancelada',
 };
 
-function formatMatchDate(iso: string) {
-  const date = new Date(iso);
-  return {
-    date: date.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' }),
-    time: date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
-  };
-}
-
-function AthleticLogo({ athletics, size = 'w-8 h-8' }: { athletics?: AthleticInfo | null; size?: string }) {
-  const [failed, setFailed] = useState(false);
-
-  if (!athletics?.logoUrl || failed) {
-    return (
-      <span className={`${size} rounded-lg bg-slate-800 text-[9px] font-black text-slate-400 flex items-center justify-center`}>
-        {athletics?.acronym?.slice(0, 3) ?? '?'}
-      </span>
-    );
-  }
-
-  return (
-    <img
-      src={athletics.logoUrl}
-      alt={athletics.name}
-      className={`${size} object-contain`}
-      onError={() => setFailed(true)}
-    />
-  );
-}
-
-function MatchCard({ match }: { match: MatchFromApi }) {
-  const { date, time } = formatMatchDate(match.scheduledAt);
-  const isLive = match.status === 'IN_PROGRESS';
-  const showScore = match.status !== 'SCHEDULED';
-  const clock = useMatchClock(isLive ? match : null);
-
-  return (
-    <div className="bg-slate-950 border border-slate-800 p-5 rounded-2xl flex flex-col justify-between">
-      <div className="flex items-center justify-between text-xs font-semibold text-slate-400 mb-3 gap-2">
-        <span className="px-2.5 py-1 bg-slate-800 rounded-lg text-unirv-green font-bold">
-          {match.tournamentSport.sport.iconUrl} {match.tournamentSport.sport.name}
-        </span>
-        <span className={`text-[10px] uppercase ${isLive ? 'text-red-400 font-black animate-pulse' : 'text-slate-500'}`}>
-          {isLive ? `● Ao Vivo ${formatClock(clock)}` : match.stage}
-        </span>
-      </div>
-
-      <div className="flex items-center justify-between py-5 my-2 border-y border-slate-900 gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <AthleticLogo athletics={match.homeTeam?.athletics} />
-          <span className="font-black text-sm text-white truncate">{match.homeTeam?.athletics.acronym ?? 'A definir'}</span>
-        </div>
-
-        <span className="text-xs font-black text-slate-500 shrink-0">
-          {showScore ? `${match.homeScore} x ${match.awayScore}` : 'VS'}
-        </span>
-
-        <div className="flex items-center gap-2 min-w-0 justify-end">
-          <span className="font-black text-sm text-white truncate">{match.awayTeam?.athletics.acronym ?? 'A definir'}</span>
-          <AthleticLogo athletics={match.awayTeam?.athletics} />
-        </div>
-      </div>
-
-      <div className="flex items-center justify-between text-[11px] text-slate-400 pt-2 gap-2">
-        <span className="truncate">📍 {match.locationCourt ?? 'Local a definir'}</span>
-        <span className="font-bold text-unirv-green shrink-0">
-          🗓️ {date} • {time}
-        </span>
-      </div>
-    </div>
-  );
-}
-
 function EmptyState({ children }: { children: React.ReactNode }) {
-  return <p className="text-xs text-slate-400 py-6 text-center border border-dashed border-slate-800 rounded-2xl">{children}</p>;
+  return <p className="text-sm text-slate-300 py-6 text-center border border-dashed border-slate-800 rounded-2xl">{children}</p>;
 }
 
 export default function DashboardPage() {
@@ -185,7 +119,8 @@ export default function DashboardPage() {
   const [error, setError] = useState<string | null>(null);
 
   const [sports, setSports] = useState<SportFromApi[]>([]);
-  const [matches, setMatches] = useState<MatchFromApi[]>([]);
+  const [filters, setFilters] = useState<MatchFilterState>(EMPTY_FILTERS);
+  const [toasts, setToasts] = useState<{ id: number; text: string }[]>([]);
   const [myRegistrations, setMyRegistrations] = useState<SportRegistration[]>([]);
   const [pendingRegistrations, setPendingRegistrations] = useState<SportRegistration[]>([]);
   const [athleticsRegistrations, setAthleticsRegistrations] = useState<SportRegistration[]>([]);
@@ -228,13 +163,53 @@ export default function DashboardPage() {
   }, [router, handleLogout, handleError]);
 
   const role = user?.role;
+  const myAcronym = user?.athletics?.acronym ?? null;
+
+  // Placar ao vivo: carga inicial + SSE com reconexão automática
+  const { matches, status: liveStatus, lastUpdateAt } = useLiveMatches(!!role);
+
+  // Calendário já abre filtrado na atlética do usuário (dá para limpar)
+  const [filteredFor, setFilteredFor] = useState<string | null>(null);
+  if (myAcronym && filteredFor !== myAcronym) {
+    setFilteredFor(myAcronym);
+    setFilters((f) => ({ ...f, athletics: myAcronym }));
+  }
+
+  // Avisos dos jogos da minha atlética: começou ou mudou de horário (pesquisa: "notificação quando o jogo começar")
+  const seen = useRef(new Map<number, { status: string; changedAt: string | null | undefined }>());
+  useEffect(() => {
+    const push = (text: string) => {
+      const id = Date.now() + Math.random();
+      setToasts((prev) => [...prev, { id, text }]);
+      setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 10_000);
+      if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        new Notification('UniRV Esportes', { body: text });
+      }
+    };
+    for (const m of matches) {
+      const before = seen.current.get(m.id);
+      seen.current.set(m.id, { status: m.status, changedAt: m.scheduleChangedAt });
+      if (!before || !myAcronym || !involves(m, myAcronym)) continue;
+      const label = `${m.homeTeam?.athletics.acronym} x ${m.awayTeam?.athletics.acronym} (${m.tournamentSport.sport.name})`;
+      if (before.status === 'SCHEDULED' && m.status === 'IN_PROGRESS') push(`🔴 Começou agora: ${label}`);
+      if (before.status === 'IN_PROGRESS' && m.status === 'FINISHED') push(`🏁 Fim de jogo: ${label} • ${m.homeScore} x ${m.awayScore}`);
+      if (m.scheduleChangedAt && m.scheduleChangedAt !== before.changedAt) {
+        const { date, time } = formatMatchDate(m.scheduledAt);
+        push(`⚠ Horário alterado: ${label} agora é ${date} às ${time}${m.locationCourt ? ` • ${m.locationCourt}` : ''}`);
+      }
+    }
+  }, [matches, myAcronym]);
+
+  const [notifyPermission, setNotifyPermission] = useState<string>(() =>
+    typeof Notification === 'undefined' ? 'unsupported' : Notification.permission,
+  );
+  const askNotifications = async () => {
+    if (typeof Notification === 'undefined') return;
+    setNotifyPermission(await Notification.requestPermission());
+  };
 
   useEffect(() => {
     if (!role) return;
-
-    getMatches().then(setMatches).catch((err) => handleError(err, 'Falha ao carregar partidas.'));
-    // Placar ao vivo: cada lance registrado pela mesa chega aqui sem recarregar a página
-    const unsubscribe = subscribeLiveMatches((updated) => setMatches((prev) => mergeMatch(prev, updated)));
 
     if (role === 'ATHLETE' || role === 'ADMIN') {
       getSports().then(setSports).catch((err) => handleError(err, 'Falha ao carregar modalidades.'));
@@ -247,7 +222,6 @@ export default function DashboardPage() {
       getAthleticsRegistrations().then(setAthleticsRegistrations).catch((err) => handleError(err, 'Falha ao carregar atletas.'));
     }
 
-    return unsubscribe;
   }, [role, handleError]);
 
   const upcomingMatches = useMemo(
@@ -261,13 +235,23 @@ export default function DashboardPage() {
   );
 
   // Para atleta/diretor, destaca os jogos da própria atlética
-  const myAthleticsMatches = useMemo(() => {
-    const acronym = user?.athletics?.acronym;
-    if (!acronym) return [];
-    return upcomingMatches.filter(
-      (m) => m.homeTeam?.athletics.acronym === acronym || m.awayTeam?.athletics.acronym === acronym,
+  const myAthleticsMatches = useMemo(
+    () => (myAcronym ? upcomingMatches.filter((m) => involves(m, myAcronym)) : []),
+    [upcomingMatches, myAcronym],
+  );
+
+  const filteredMatches = useMemo(() => filterMatches(matches, filters), [matches, filters]);
+  const sportOptions = useMemo(
+    () => [...new Set(matches.map((m) => m.tournamentSport.sport.name))].sort(),
+    [matches],
+  );
+  const athleticsOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    matches.forEach((m) =>
+      [m.homeTeam, m.awayTeam].forEach((t) => t && map.set(t.athletics.acronym, t.athletics.name)),
     );
-  }, [upcomingMatches, user?.athletics?.acronym]);
+    return [...map].map(([acronym, name]) => ({ acronym, name })).sort((a, b) => a.acronym.localeCompare(b.acronym));
+  }, [matches]);
 
   const handleRequestRegistration = async (sportId: number) => {
     try {
@@ -337,6 +321,9 @@ export default function DashboardPage() {
         </div>
 
         <div className="flex items-center gap-4">
+          <span className="hidden lg:inline">
+            <LiveStatusBadge status={liveStatus} lastUpdateAt={lastUpdateAt} />
+          </span>
           <span className="text-xs font-semibold text-slate-400 hidden sm:inline">{user.email}</span>
           <button
             onClick={handleLogout}
@@ -352,7 +339,7 @@ export default function DashboardPage() {
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 bg-gradient-to-r from-slate-900 via-slate-900 to-slate-800 border border-slate-800 p-8 rounded-3xl shadow-xl">
           <div>
             <h1 className="text-3xl font-black text-white tracking-tight">Olá, {user.name || 'Universitário'}!</h1>
-            <p className="text-xs text-slate-400 mt-1 max-w-lg leading-relaxed">{badge.intro}</p>
+            <p className="text-sm text-slate-300 mt-1 max-w-lg leading-relaxed">{badge.intro}</p>
           </div>
 
           <div className="flex gap-3 flex-wrap">
@@ -380,6 +367,15 @@ export default function DashboardPage() {
           </div>
         )}
 
+        {myAcronym && notifyPermission === 'default' && (
+          <div className="p-4 rounded-2xl bg-unirv-green/10 border border-unirv-green/30 text-sm text-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <span>🔔 Quer ser avisado quando um jogo da {myAcronym} começar ou mudar de horário?</span>
+            <button onClick={askNotifications} className="px-4 py-2 rounded-xl bg-unirv-green text-slate-950 font-bold text-sm">
+              Ativar notificações
+            </button>
+          </div>
+        )}
+
         {/* Navegação de Abas */}
         <div className="flex items-center gap-2 border-b border-slate-800 pb-3 overflow-x-auto">
           {tabs.map((tab) => (
@@ -392,7 +388,7 @@ export default function DashboardPage() {
             >
               {TAB_LABELS[tab]}
               {!!tabCount[tab] && (
-                <span className="px-2 py-0.5 text-[10px] bg-slate-950/30 rounded-full font-black">{tabCount[tab]}</span>
+                <span className="px-2 py-0.5 text-xs bg-slate-950/30 rounded-full font-black">{tabCount[tab]}</span>
               )}
             </button>
           ))}
@@ -405,11 +401,11 @@ export default function DashboardPage() {
               <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl">
                 {role === 'ATHLETE' && (
                   <>
-                    <span className="text-[10px] font-bold uppercase text-slate-500 tracking-wider">Minhas Inscrições</span>
+                    <span className="text-xs font-bold uppercase text-slate-400 tracking-wider">Minhas Inscrições</span>
                     <p className="text-2xl font-black text-unirv-green mt-2">
                       {myRegistrations.filter((r) => r.status === 'APPROVED').length} aprovada(s)
                     </p>
-                    <p className="text-xs text-slate-400 mt-1 truncate">
+                    <p className="text-sm text-slate-300 mt-1 truncate">
                       {myRegistrations.length > 0
                         ? myRegistrations.map((r) => `${r.sport.name} (${REGISTRATION_BADGE[r.status].label})`).join(', ')
                         : 'Nenhuma solicitação enviada'}
@@ -418,23 +414,23 @@ export default function DashboardPage() {
                 )}
                 {role === 'REPRESENTATIVE' && (
                   <>
-                    <span className="text-[10px] font-bold uppercase text-slate-500 tracking-wider">Solicitações Pendentes</span>
+                    <span className="text-xs font-bold uppercase text-slate-400 tracking-wider">Solicitações Pendentes</span>
                     <p className="text-2xl font-black text-unirv-green mt-2">{pendingRegistrations.length} pendente(s)</p>
-                    <p className="text-xs text-slate-400 mt-1">{approvedAthletes.length} atleta(s) aprovados na atlética</p>
+                    <p className="text-sm text-slate-300 mt-1">{approvedAthletes.length} atleta(s) aprovados na atlética</p>
                   </>
                 )}
                 {role === 'TABLE_OFFICIAL' && (
                   <>
-                    <span className="text-[10px] font-bold uppercase text-slate-500 tracking-wider">Partidas sob sua Mesa</span>
+                    <span className="text-xs font-bold uppercase text-slate-400 tracking-wider">Partidas sob sua Mesa</span>
                     <p className="text-2xl font-black text-unirv-green mt-2">{officiatingMatches.length} partida(s)</p>
-                    <p className="text-xs text-slate-400 mt-1">Agendadas ou em andamento</p>
+                    <p className="text-sm text-slate-300 mt-1">Agendadas ou em andamento</p>
                   </>
                 )}
                 {(role === 'VISITOR' || role === 'ADMIN') && (
                   <>
-                    <span className="text-[10px] font-bold uppercase text-slate-500 tracking-wider">Jogos no Calendário</span>
+                    <span className="text-xs font-bold uppercase text-slate-400 tracking-wider">Jogos no Calendário</span>
                     <p className="text-2xl font-black text-unirv-green mt-2">{upcomingMatches.length} partida(s)</p>
-                    <p className="text-xs text-slate-400 mt-1">
+                    <p className="text-sm text-slate-300 mt-1">
                       {role === 'VISITOR' ? 'Quer competir? Crie uma conta de atleta.' : 'Agendadas ou em andamento'}
                     </p>
                   </>
@@ -442,7 +438,7 @@ export default function DashboardPage() {
               </div>
 
               <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl">
-                <span className="text-[10px] font-bold uppercase text-slate-500 tracking-wider">
+                <span className="text-xs font-bold uppercase text-slate-400 tracking-wider">
                   {myAthleticsMatches.length > 0 ? 'Próximo Jogo da sua Atlética' : 'Próxima Partida'}
                 </span>
                 {nextMatch ? (
@@ -450,7 +446,7 @@ export default function DashboardPage() {
                     <p className="text-xl font-black text-white mt-2">
                       {nextMatch.homeTeam?.athletics.acronym} x {nextMatch.awayTeam?.athletics.acronym}
                     </p>
-                    <p className="text-xs text-slate-400 mt-1">
+                    <p className="text-sm text-slate-300 mt-1">
                       {nextMatch.tournamentSport.sport.name} • {formatMatchDate(nextMatch.scheduledAt).date} às{' '}
                       {formatMatchDate(nextMatch.scheduledAt).time}
                     </p>
@@ -462,9 +458,9 @@ export default function DashboardPage() {
 
               <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl flex items-center justify-between hover:border-unirv-green/40 transition-all group">
                 <div className="space-y-1">
-                  <span className="text-[10px] font-bold uppercase text-slate-500 tracking-wider">Atlética Vinculada</span>
+                  <span className="text-xs font-bold uppercase text-slate-400 tracking-wider">Atlética Vinculada</span>
                   <p className="text-xl font-black text-unirv-green">{user.athletics?.name || 'Sem Atlética Vinculada'}</p>
-                  <p className="text-xs text-slate-400">{user.athletics?.degreeProgram || 'Perfil ativo no sistema'}</p>
+                  <p className="text-sm text-slate-300">{user.athletics?.degreeProgram || 'Perfil ativo no sistema'}</p>
                 </div>
                 <div className="w-16 h-16 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-center p-2 shadow-inner group-hover:scale-105 transition-transform overflow-hidden">
                   {user.athletics ? (
@@ -501,18 +497,31 @@ export default function DashboardPage() {
           <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-6">
             <div>
               <h2 className="text-xl font-black text-white">Calendário de Partidas</h2>
-              <p className="text-xs text-slate-400 mt-1">Datas, horários e locais dos jogos das atléticas da UniRV.</p>
+              <p className="text-sm text-slate-300 mt-1">Busque por atlética, modalidade, data ou local.</p>
             </div>
-            {upcomingMatches.length === 0 ? (
-              <EmptyState>Nenhuma partida agendada no momento.</EmptyState>
+            <MatchFilters
+              value={filters}
+              onChange={setFilters}
+              sports={sportOptions}
+              athletics={athleticsOptions}
+              resultCount={filteredMatches.length}
+              myAthletics={myAcronym}
+            />
+            {filteredMatches.length === 0 ? (
+              <EmptyState>Nenhuma partida com esses filtros. Tente outra data ou clique em &quot;Limpar filtros&quot;.</EmptyState>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {upcomingMatches.map((match) => (
-                  <MatchCard key={match.id} match={match} />
+                {filteredMatches.map((match) => (
+                  <MatchCard key={match.id} match={match} highlight={!!myAcronym && involves(match, myAcronym)} />
                 ))}
               </div>
             )}
           </div>
+        )}
+
+        {/* GERENCIAR (ADMIN): reagendar jogos e lançar medalhas */}
+        {currentTab === 'manage' && role === 'ADMIN' && (
+          <AdminPanel matches={matches} onError={(err) => handleError(err, 'Falha ao salvar.')} />
         )}
 
         {/* MODALIDADES (Atleta solicita inscrição; Admin apenas visualiza) */}
@@ -527,7 +536,7 @@ export default function DashboardPage() {
             <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-6">
               <div>
                 <h2 className="text-xl font-black text-white">Modalidades Disponíveis</h2>
-                <p className="text-xs text-slate-400 mt-1">
+                <p className="text-sm text-slate-300 mt-1">
                   {role === 'ATHLETE'
                     ? `Solicite inscrição para representar a ${user.athletics?.acronym ?? 'sua atlética'}. A diretoria aprova cada pedido.`
                     : 'Modalidades oficiais cadastradas na plataforma.'}
@@ -546,16 +555,16 @@ export default function DashboardPage() {
                         <div className="space-y-3">
                           <div className="flex items-center justify-between">
                             <span className="text-3xl">{sport.iconUrl || '🏆'}</span>
-                            <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 bg-slate-900 border border-slate-800 rounded-full text-slate-400">
+                            <span className="text-xs font-bold uppercase tracking-wider px-2.5 py-1 bg-slate-900 border border-slate-800 rounded-full text-slate-400">
                               {SPORT_GENDER_LABEL[sport.gender] ?? sport.gender}
                             </span>
                           </div>
                           <h3 className="text-base font-black text-white">{sport.name}</h3>
-                          <p className="text-xs text-slate-400 leading-relaxed">
+                          <p className="text-sm text-slate-300 leading-relaxed">
                             {sport.shortDesc || 'Modalidade oficial dos jogos universitários.'}
                           </p>
                           {registration?.status === 'REJECTED' && registration.notes && (
-                            <p className="text-[11px] text-red-400">Motivo da recusa: {registration.notes}</p>
+                            <p className="text-xs text-red-400">Motivo da recusa: {registration.notes}</p>
                           )}
                         </div>
 
@@ -593,7 +602,7 @@ export default function DashboardPage() {
           <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-6">
             <div>
               <h2 className="text-xl font-black text-white">Aprovações de Atletas Pendentes</h2>
-              <p className="text-xs text-slate-400 mt-1">
+              <p className="text-sm text-slate-300 mt-1">
                 Solicitações dos atletas vinculados à {user.athletics?.name ?? 'sua atlética'}.
               </p>
             </div>
@@ -613,7 +622,7 @@ export default function DashboardPage() {
                       </div>
                       <div>
                         <h4 className="font-bold text-white text-sm">{item.user?.name}</h4>
-                        <p className="text-xs text-slate-400">
+                        <p className="text-sm text-slate-300">
                           RA: {item.user?.academicId || 'Não informado'} • Modalidade:{' '}
                           <span className="text-unirv-green font-bold">{item.sport.name}</span>
                         </p>
@@ -648,7 +657,7 @@ export default function DashboardPage() {
           <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-6">
             <div>
               <h2 className="text-xl font-black text-white">Inscrições da Atlética</h2>
-              <p className="text-xs text-slate-400 mt-1">Histórico de todas as solicitações e seus status.</p>
+              <p className="text-sm text-slate-300 mt-1">Histórico de todas as solicitações e seus status.</p>
             </div>
 
             {athleticsRegistrations.length === 0 ? (
@@ -657,7 +666,7 @@ export default function DashboardPage() {
               <div className="overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead>
-                    <tr className="text-left text-slate-500 uppercase tracking-wider border-b border-slate-800">
+                    <tr className="text-left text-slate-400 uppercase tracking-wider border-b border-slate-800">
                       <th className="py-3 pr-4">Atleta</th>
                       <th className="py-3 pr-4">RA</th>
                       <th className="py-3 pr-4">Modalidade</th>
@@ -689,7 +698,7 @@ export default function DashboardPage() {
           <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-6">
             <div>
               <h2 className="text-xl font-black text-white">Partidas sob sua Responsabilidade</h2>
-              <p className="text-xs text-slate-400 mt-1">Jogos em que você foi escalado como oficial de mesa.</p>
+              <p className="text-sm text-slate-300 mt-1">Jogos em que você foi escalado como oficial de mesa.</p>
             </div>
             {officiatingMatches.length === 0 ? (
               <EmptyState>Nenhuma partida atribuída a você.</EmptyState>
@@ -715,6 +724,18 @@ export default function DashboardPage() {
           </div>
         )}
       </main>
+
+      {/* Avisos rápidos (jogo da minha atlética começou/terminou/mudou de horário) */}
+      <div className="fixed bottom-4 right-4 left-4 sm:left-auto z-50 space-y-2" aria-live="assertive">
+        {toasts.map((t) => (
+          <div key={t.id} role="alert" className="sm:w-96 p-4 rounded-2xl bg-slate-900 border border-unirv-green/50 shadow-2xl text-base font-semibold text-white flex justify-between gap-3">
+            <span>{t.text}</span>
+            <button onClick={() => setToasts((prev) => prev.filter((x) => x.id !== t.id))} aria-label="Fechar aviso" className="text-slate-400 hover:text-white">
+              ✕
+            </button>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

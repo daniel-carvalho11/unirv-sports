@@ -9,7 +9,7 @@ interface HeroSectionProps {
 
 export function HeroSection({ onOpenAuth }: HeroSectionProps) {
   return (
-    <section className="hero-gradient text-white pt-32 pb-20 px-4 relative overflow-hidden">
+    <section className="hero-gradient text-white pt-36 md:pt-32 pb-16 px-4 relative overflow-hidden">
       {/* Elemento de iluminação de fundo */}
       <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-96 h-96 bg-unirv-green/20 blur-3xl rounded-full pointer-events-none" />
 

@@ -1,4 +1,5 @@
 import {
+  MatchEventType,
   MatchStatus,
   PrismaClient,
   RegistrationStatus,
@@ -102,7 +103,13 @@ function daysFromNow(days: number, hour: number, minute = 0) {
   return date;
 }
 
-// Mandante x visitante, por modalidade (siglas das atléticas)
+function minutesFromNow(minutes: number) {
+  return new Date(Date.now() + minutes * 60_000);
+}
+
+// Mandante x visitante, por modalidade (siglas das atléticas).
+// Cenário da demonstração: 1 jogo ao vivo, 1 prestes a começar (FAMERV, para o aviso de início),
+// 1 reagendado (aviso "Horário alterado"), resultados já encerrados e jogos futuros em várias modalidades.
 const matchesData: {
   sport: string;
   home: string;
@@ -111,16 +118,49 @@ const matchesData: {
   when: Date;
   court: string;
   live?: { homeScore: number; awayScore: number; elapsedSeconds: number };
+  finished?: { homeScore: number; awayScore: number; sets?: string[] };
+  rescheduledFrom?: { when: Date; court?: string };
 }[] = [
-  { sport: 'Futsal Masculino', home: 'FAMERV', away: 'GRIFO', stage: 'Fase de Grupos', when: daysFromNow(2, 19, 30), court: 'Ginásio Campus Rio Verde' },
-  // Partida já em andamento (começou há 12 min) para o feed ao vivo da home ter conteúdo na demonstração
+  // Ao vivo: começou há 12 min
   {
-    sport: 'Futsal Masculino', home: 'CERBERUS', away: 'KROMUS', stage: 'Fase de Grupos', when: new Date(Date.now() - 12 * 60_000), court: 'Ginásio Campus Rio Verde',
+    sport: 'Futsal Masculino', home: 'CERBERUS', away: 'KROMUS', stage: 'Fase de Grupos', when: minutesFromNow(-12), court: 'Ginásio Campus Rio Verde',
     live: { homeScore: 2, awayScore: 1, elapsedSeconds: 12 * 60 },
   },
-  { sport: 'Vôlei Feminino', home: 'FAMERV', away: 'NEUROTICA', stage: 'Semifinal', when: daysFromNow(4, 10), court: 'Ginásio Campus Rio Verde' },
-  { sport: 'Beach Tennis Misto', home: 'ALCATEIA', away: 'AAAFORV', stage: 'Fase de Grupos', when: daysFromNow(5, 16), court: 'Arena de Areia UniRV' },
-  { sport: 'Handebol Masculino', home: 'GRIFO', away: 'ENTORSE', stage: 'Quartas de Final', when: daysFromNow(7, 20), court: 'Ginásio Campus Rio Verde' },
+  // Começa em 10 min: o mesário inicia na demo e o atleta da FAMERV recebe o aviso
+  { sport: 'Futsal Masculino', home: 'FAMERV', away: 'GRIFO', stage: 'Fase de Grupos', when: minutesFromNow(10), court: 'Ginásio Campus Rio Verde' },
+  // Reagendado pela organização (era amanhã 14h no Ginásio, passou para 16h na Quadra 2)
+  {
+    sport: 'Handebol Masculino', home: 'GRIFO', away: 'ENTORSE', stage: 'Quartas de Final', when: daysFromNow(1, 16), court: 'Quadra 2 - Campus Rio Verde',
+    rescheduledFrom: { when: daysFromNow(1, 14), court: 'Ginásio Campus Rio Verde' },
+  },
+  { sport: 'Vôlei Feminino', home: 'FAMERV', away: 'NEUROTICA', stage: 'Semifinal', when: daysFromNow(1, 10), court: 'Ginásio Campus Rio Verde' },
+  { sport: 'Beach Tennis Misto', home: 'ALCATEIA', away: 'AAAFORV', stage: 'Fase de Grupos', when: daysFromNow(2, 16), court: 'Arena de Areia UniRV' },
+  { sport: 'Basquete 3x3', home: 'FURIA', away: 'MANIACA', stage: 'Fase de Grupos', when: daysFromNow(3, 19), court: 'Quadra Externa UniRV' },
+  { sport: 'Futsal Feminino', home: 'VIBORA', away: 'FAMERV', stage: 'Fase de Grupos', when: daysFromNow(4, 18), court: 'Ginásio Campus Rio Verde' },
+  // Resultados
+  {
+    sport: 'Vôlei Feminino', home: 'GRIFO', away: 'MANIACA', stage: 'Fase de Grupos', when: daysFromNow(-1, 15), court: 'Ginásio Campus Rio Verde',
+    finished: { homeScore: 0, awayScore: 0, sets: ['25x18', '22x25', '15x11'] },
+  },
+  {
+    sport: 'Futsal Feminino', home: 'ENTORSE', away: 'ALCATEIA', stage: 'Fase de Grupos', when: daysFromNow(-1, 19), court: 'Ginásio Campus Rio Verde',
+    finished: { homeScore: 3, awayScore: 2 },
+  },
+  {
+    sport: 'Basquete 3x3', home: 'KROMUS', away: 'CERBERUS', stage: 'Final', when: daysFromNow(-2, 20), court: 'Quadra Externa UniRV',
+    finished: { homeScore: 21, awayScore: 17 },
+  },
+];
+
+// Ranking olímpico do cenário de demonstração (ouro 5, prata 3, bronze 1)
+const rankingData: { acronym: string; gold: number; silver: number; bronze: number }[] = [
+  { acronym: 'KROMUS', gold: 2, silver: 1, bronze: 0 },
+  { acronym: 'FAMERV', gold: 1, silver: 2, bronze: 1 },
+  { acronym: 'GRIFO', gold: 1, silver: 1, bronze: 2 },
+  { acronym: 'CERBERUS', gold: 1, silver: 0, bronze: 1 },
+  { acronym: 'ENTORSE', gold: 0, silver: 1, bronze: 1 },
+  { acronym: 'ALCATEIA', gold: 0, silver: 1, bronze: 0 },
+  { acronym: 'MANIACA', gold: 0, silver: 0, bronze: 2 },
 ];
 
 async function seedAthletics() {
@@ -219,34 +259,79 @@ async function seedTournamentAndMatches() {
     const [homeTeamId, awayTeamId] = teamIds;
 
     // Reexecutar o seed reposiciona as datas e zera placar/cronômetro/lances, sem duplicar partidas
+    // Sets ganhos (modalidades por sets) definem o vencedor; nas demais, o placar
+    const setsWon = (m.finished?.sets ?? []).map((p) => {
+      const [h, a] = p.split('x').map(Number);
+      return h > a ? 'HOME' : 'AWAY';
+    });
+    const finalHome = m.finished?.sets ? setsWon.filter((s) => s === 'HOME').length : (m.finished?.homeScore ?? 0);
+    const finalAway = m.finished?.sets ? setsWon.filter((s) => s === 'AWAY').length : (m.finished?.awayScore ?? 0);
+    const winnerTeamId = m.finished && finalHome !== finalAway ? (finalHome > finalAway ? homeTeamId : awayTeamId) : null;
+
     const matchData = {
       stage: m.stage,
       scheduledAt: m.when,
       locationCourt: m.court,
       tableOfficialId: official.id,
-      status: m.live ? MatchStatus.IN_PROGRESS : MatchStatus.SCHEDULED,
-      homeScore: m.live?.homeScore ?? 0,
-      awayScore: m.live?.awayScore ?? 0,
-      stopwatchSeconds: 0,
+      status: m.live ? MatchStatus.IN_PROGRESS : m.finished ? MatchStatus.FINISHED : MatchStatus.SCHEDULED,
+      homeScore: m.live?.homeScore ?? m.finished?.homeScore ?? 0,
+      awayScore: m.live?.awayScore ?? m.finished?.awayScore ?? 0,
+      stopwatchSeconds: m.finished ? 40 * 60 : 0,
       // Cronômetro rodando desde (agora - tempo decorrido)
       clockRunningSince: m.live ? new Date(Date.now() - m.live.elapsedSeconds * 1000) : null,
-      startedAt: m.live ? m.when : null,
-      endedAt: null,
-      winnerTeamId: null,
+      startedAt: m.live || m.finished ? m.when : null,
+      endedAt: m.finished ? new Date(m.when.getTime() + 50 * 60_000) : null,
+      winnerTeamId,
+      previousScheduledAt: m.rescheduledFrom?.when ?? null,
+      previousLocationCourt: m.rescheduledFrom?.court ?? null,
+      scheduleChangedAt: m.rescheduledFrom ? minutesFromNow(-30) : null,
     };
 
     const existing = await prisma.match.findFirst({
       where: { tournamentSportId: tournamentSport.id, homeTeamId, awayTeamId, deletedAt: null },
     });
 
+    let matchId: number;
     if (existing) {
       await prisma.matchEvent.deleteMany({ where: { matchId: existing.id } });
       await prisma.match.update({ where: { id: existing.id }, data: matchData });
+      matchId = existing.id;
     } else {
-      await prisma.match.create({
-        data: { tournamentSportId: tournamentSport.id, homeTeamId, awayTeamId, ...matchData },
+      matchId = (
+        await prisma.match.create({
+          data: { tournamentSportId: tournamentSport.id, homeTeamId, awayTeamId, ...matchData },
+        })
+      ).id;
+    }
+
+    // Parciais dos sets dos jogos encerrados (o placar de sets é derivado desses eventos)
+    for (const [index, partial] of (m.finished?.sets ?? []).entries()) {
+      await prisma.matchEvent.create({
+        data: {
+          matchId,
+          teamId: setsWon[index] === 'HOME' ? homeTeamId : awayTeamId,
+          type: MatchEventType.SET_PARTIAL,
+          recordedValue: partial,
+        },
       });
     }
+  }
+
+  // Ranking olímpico de demonstração
+  for (const r of rankingData) {
+    const athletics = await prisma.athletics.findUniqueOrThrow({ where: { acronym: r.acronym } });
+    const values = {
+      goldCount: r.gold,
+      silverCount: r.silver,
+      bronzeCount: r.bronze,
+      totalPoints: r.gold * 5 + r.silver * 3 + r.bronze,
+      deletedAt: null,
+    };
+    await prisma.olympicRanking.upsert({
+      where: { tournamentId_athleticsId: { tournamentId: tournament.id, athleticsId: athletics.id } },
+      update: values,
+      create: { tournamentId: tournament.id, athleticsId: athletics.id, ...values },
+    });
   }
 }
 

@@ -41,7 +41,7 @@ const STATUS_STYLE: Record<LiveMatch['status'], { label: string; color: string }
   SCHEDULED: { label: 'Agendada', color: 'bg-slate-800 text-slate-300 border-slate-700' },
   IN_PROGRESS: { label: 'Em andamento', color: 'bg-red-500/10 text-red-400 border-red-500/30' },
   FINISHED: { label: 'Encerrada', color: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30' },
-  CANCELED: { label: 'Cancelada', color: 'bg-slate-800 text-slate-500 border-slate-700' },
+  CANCELED: { label: 'Cancelada', color: 'bg-slate-800 text-slate-400 border-slate-700' },
 };
 
 function TeamBadge({ match, side }: { match: LiveMatch; side: MatchSide }) {
@@ -59,7 +59,7 @@ function TeamBadge({ match, side }: { match: LiveMatch; side: MatchSide }) {
         )}
       </div>
       <span className="font-black text-lg text-white truncate max-w-full">{team?.athletics.acronym ?? 'A definir'}</span>
-      <span className="text-[10px] uppercase tracking-wider text-slate-500">{side === 'HOME' ? 'Mandante' : 'Visitante'}</span>
+      <span className="text-xs uppercase tracking-wider text-slate-400">{side === 'HOME' ? 'Mandante' : 'Visitante'}</span>
     </div>
   );
 }
@@ -99,9 +99,13 @@ export default function TableOfficialPanelPage() {
     getMatch(matchId).then(setMatch).catch(handleError);
 
     // Mantém o painel sincronizado se a partida for alterada em outro dispositivo
-    return subscribeLiveMatches((updated) => {
-      if (updated.id === matchId) setMatch(updated);
-    });
+    return subscribeLiveMatches(
+      (updated) => {
+        if (updated.id === matchId) setMatch(updated);
+      },
+      // Reconectou depois de uma queda: busca a versão atual da partida
+      () => getMatch(matchId).then(setMatch).catch(() => undefined),
+    );
   }, [matchId, router, handleError]);
 
   // Envolve cada ação da mesa: trava os botões, mostra erro e aplica a versão devolvida pela API
@@ -151,7 +155,7 @@ export default function TableOfficialPanelPage() {
       </h3>
 
       <div className="space-y-2">
-        <span className="text-[10px] font-bold uppercase text-slate-500 tracking-wider">{isSets ? 'Pontos do set' : 'Placar'}</span>
+        <span className="text-xs font-bold uppercase text-slate-400 tracking-wider">{isSets ? 'Pontos do set' : 'Placar'}</span>
         <div className="flex gap-2 flex-wrap">
           {pointOptions.map((points) => (
             <button
@@ -176,7 +180,7 @@ export default function TableOfficialPanelPage() {
 
       {canDisciplinary && (
         <div className="space-y-2">
-          <span className="text-[10px] font-bold uppercase text-slate-500 tracking-wider">Disciplina</span>
+          <span className="text-xs font-bold uppercase text-slate-400 tracking-wider">Disciplina</span>
           <div className="grid grid-cols-3 gap-2">
             {(['FOUL', 'YELLOW_CARD', 'RED_CARD'] as LiveEventType[]).map((type) => (
               <button
@@ -207,7 +211,7 @@ export default function TableOfficialPanelPage() {
       </header>
 
       <main className="max-w-5xl mx-auto px-6 py-8 space-y-6">
-        <p className="text-center text-xs text-slate-400">
+        <p className="text-center text-sm text-slate-300">
           {sport.iconUrl} <strong className="text-white">{sport.name}</strong> • {match.stage} • {match.locationCourt ?? 'Local a definir'}
         </p>
 
@@ -313,7 +317,7 @@ export default function TableOfficialPanelPage() {
           )}
 
           {match.status === 'SCHEDULED' && (
-            <p className="text-center text-[11px] text-slate-500 mt-4">Inicie a partida para liberar o lançamento de pontos.</p>
+            <p className="text-center text-xs text-slate-400 mt-4">Inicie a partida para liberar o lançamento de pontos.</p>
           )}
         </section>
 
@@ -329,14 +333,14 @@ export default function TableOfficialPanelPage() {
         <section className="bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-4">
           <h2 className="text-lg font-black text-white">Súmula da Partida</h2>
           {match.events.length === 0 ? (
-            <p className="text-xs text-slate-400 py-4 text-center border border-dashed border-slate-800 rounded-2xl">
+            <p className="text-sm text-slate-300 py-4 text-center border border-dashed border-slate-800 rounded-2xl">
               Nenhum lance registrado ainda.
             </p>
           ) : (
             <ul className="divide-y divide-slate-800">
               {match.events.map((event) => (
                 <li key={event.id} className="py-3 flex items-center gap-4 text-xs">
-                  <span className="font-mono text-slate-500 w-12 shrink-0">{formatClock(event.matchTimeSec ?? 0)}</span>
+                  <span className="font-mono text-slate-400 w-12 shrink-0">{formatClock(event.matchTimeSec ?? 0)}</span>
                   <span className="text-base">{EVENT_ICON[event.type]}</span>
                   <span className="font-bold text-white">{EVENT_LABEL[event.type]}</span>
                   {event.recordedValue && <span className="text-unirv-green font-bold">{event.recordedValue}</span>}

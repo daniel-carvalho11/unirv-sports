@@ -11,6 +11,16 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RegisterUserDto, PUBLIC_SIGNUP_ROLES } from './dto/register-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 
+// E-mail duplicado também aponta o campo, para o formulário de cadastro destacar o e-mail
+const EMAIL_TAKEN = {
+  statusCode: 409,
+  error: 'Conflict',
+  message: 'Este e-mail já está cadastrado na plataforma.',
+  fields: {
+    email: 'Este e-mail já está cadastrado. Tente entrar ou use outro e-mail.',
+  },
+};
+
 @Injectable()
 export class UsersService {
   private readonly SALT_ROUNDS = 10;
@@ -62,9 +72,7 @@ export class UsersService {
     });
 
     if (existingUser) {
-      throw new ConflictException(
-        'Este e-mail já está cadastrado na plataforma.',
-      );
+      throw new ConflictException(EMAIL_TAKEN);
     }
 
     const passwordHash = await bcrypt.hash(password, this.SALT_ROUNDS);
@@ -86,9 +94,7 @@ export class UsersService {
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2002'
       ) {
-        throw new ConflictException(
-          'Este e-mail já está cadastrado na plataforma.',
-        );
+        throw new ConflictException(EMAIL_TAKEN);
       }
       throw error;
     }

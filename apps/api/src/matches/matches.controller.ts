@@ -11,6 +11,8 @@ import {
   Sse,
 } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
+import { SkipThrottle } from '@nestjs/throttler';
+import { LiveEventsService } from '../live-events/live-events.service';
 import { MatchesService } from './matches.service';
 import { CreateMatchDto } from './dto/create-match.dto';
 import { UpdateMatchDto } from './dto/update-match.dto';
@@ -28,6 +30,7 @@ export class MatchesController {
   constructor(
     private readonly matchesService: MatchesService,
     private readonly matchLiveService: MatchLiveService,
+    private readonly liveEvents: LiveEventsService,
   ) {}
 
   @Roles(UserRole.ADMIN)
@@ -44,11 +47,13 @@ export class MatchesController {
 
   // Rotas fixas precisam vir antes de ':id', senão o ParseIntPipe tenta converter "live"/"officiating"
 
-  // Server-Sent Events: placar ao vivo para home/dashboard sem precisar de polling
+  // Server-Sent Events: placar ao vivo e ranking para home/dashboard, com "ping" a cada 15s para manter a conexão
+  // viva. Fica fora do rate limit: é uma conexão longa por aba, não uma rajada de requisições.
   @Public()
+  @SkipThrottle()
   @Sse('live/stream')
   liveStream() {
-    return this.matchLiveService.stream();
+    return this.liveEvents.stream();
   }
 
   @Roles(UserRole.TABLE_OFFICIAL)

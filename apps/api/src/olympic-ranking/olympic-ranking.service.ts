@@ -1,11 +1,39 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { TournamentStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { LiveEventsService } from '../live-events/live-events.service';
 import { CreateOlympicRankingDto } from './dto/create-olympic-ranking.dto';
 import { UpdateOlympicRankingDto } from './dto/update-olympic-ranking.dto';
 
 @Injectable()
 export class OlympicRankingService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly liveEvents: LiveEventsService,
+  ) {}
+
+  // Avisa a home (SSE) que a classificação mudou, para ela recarregar sem o usuário dar F5
+  private notify<T extends { tournamentId: number }>(ranking: T) {
+    this.liveEvents.emit('ranking-update', {
+      tournamentId: ranking.tournamentId,
+    });
+    return ranking;
+  }
+
+  // Sem tournamentId: usa o torneio em andamento (ou o mais recente), que é o que a home exibe
+  async findCurrent() {
+    const tournament =
+      (await this.prisma.tournament.findFirst({
+        where: { deletedAt: null, status: TournamentStatus.IN_PROGRESS },
+        orderBy: { startDate: 'desc' },
+      })) ??
+      (await this.prisma.tournament.findFirst({
+        where: { deletedAt: null },
+        orderBy: { startDate: 'desc' },
+      }));
+    if (!tournament) return [];
+    return this.findByTournament(tournament.id);
+  }
 
   async upsert(dto: CreateOlympicRankingDto) {
     const {
@@ -17,7 +45,7 @@ export class OlympicRankingService {
       bronzeCount = 0,
     } = dto;
 
-    return this.prisma.olympicRanking.upsert({
+    const ranking = await this.prisma.olympicRanking.upsert({
       where: {
         tournamentId_athleticsId: {
           tournamentId,
@@ -44,6 +72,7 @@ export class OlympicRankingService {
         tournament: true,
       },
     });
+    return this.notify(ranking);
   }
 
   findByTournament(tournamentId: number) {
@@ -77,18 +106,23 @@ export class OlympicRankingService {
   async update(id: number, updateOlympicRankingDto: UpdateOlympicRankingDto) {
     await this.findOne(id);
 
-    return this.prisma.olympicRanking.update({
-      where: { id },
-      data: updateOlympicRankingDto,
-    });
+    return this.notify(
+      await this.prisma.olympicRanking.update({
+        where: { id },
+        data: updateOlympicRankingDto,
+        include: { athletics: true },
+      }),
+    );
   }
 
   async remove(id: number) {
     await this.findOne(id);
 
-    return this.prisma.olympicRanking.update({
-      where: { id },
-      data: { deletedAt: new Date() },
-    });
+    return this.notify(
+      await this.prisma.olympicRanking.update({
+        where: { id },
+        data: { deletedAt: new Date() },
+      }),
+    );
   }
 }

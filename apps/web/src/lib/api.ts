@@ -48,17 +48,23 @@ export interface MatchFromApi {
     sport: SportFromApi;
     tournament: { id: number; name: string };
   };
+  // Mudança de programação feita pelo ADMIN (horário/local anteriores)
+  previousScheduledAt?: string | null;
+  previousLocationCourt?: string | null;
+  scheduleChangedAt?: string | null;
   // Campos calculados pela API (cronômetro e sets)
   clockRunning: boolean;
   elapsedSeconds: number;
   sets: { home: number; away: number };
 }
 
-// Erro com status HTTP, para a UI distinguir sessão expirada (401) de outros erros
+// Erro com status HTTP, para a UI distinguir sessão expirada (401) de outros erros.
+// `fields` traz a mensagem de cada campo inválido ({ email: 'Informe um e-mail válido.' }).
 export class ApiError extends Error {
   constructor(
     message: string,
     public readonly status: number,
+    public readonly fields: Record<string, string> = {},
   ) {
     super(message);
   }
@@ -93,7 +99,10 @@ export async function apiFetch<T>(
     const errorData = await response.json().catch(() => ({}));
     // O ValidationPipe do Nest devolve `message` como array de strings
     const message = Array.isArray(errorData.message) ? errorData.message.join(' ') : errorData.message;
-    throw new ApiError(message || fallbackMessage, response.status);
+    const status = response.status;
+    const friendly =
+      status === 429 ? 'Muitas tentativas em pouco tempo. Aguarde um minuto e tente de novo.' : message || fallbackMessage;
+    throw new ApiError(friendly, status, errorData.fields ?? {});
   }
 
   return response.json();
@@ -132,6 +141,58 @@ export function getAthletics() {
 
 export function getMatches() {
   return apiFetch<MatchFromApi[]>('/matches', {}, 'Falha ao carregar partidas.');
+}
+
+export interface RankingFromApi {
+  id: number;
+  tournamentId: number;
+  athleticsId: number;
+  totalPoints: number;
+  goldCount: number;
+  silverCount: number;
+  bronzeCount: number;
+  updatedAt: string;
+  athletics: AthleticFromApi;
+}
+
+export interface TournamentFromApi {
+  id: number;
+  name: string;
+  year: number;
+  status: 'REGISTRATION_OPEN' | 'IN_PROGRESS' | 'FINISHED';
+}
+
+// Classificação do torneio em andamento (a API escolhe o torneio quando não recebe tournamentId)
+export function getRanking() {
+  return apiFetch<RankingFromApi[]>('/olympic-ranking', {}, 'Falha ao carregar o ranking.');
+}
+
+export function getTournaments() {
+  return apiFetch<TournamentFromApi[]>('/tournaments', {}, 'Falha ao carregar torneios.');
+}
+
+// ADMIN: reagendar partida (data/local) e lançar medalhas no ranking
+export function updateMatch(id: number, data: { scheduledAt?: string; locationCourt?: string }) {
+  return apiFetch<MatchFromApi>(
+    `/matches/${id}`,
+    { method: 'PATCH', body: JSON.stringify(data) },
+    'Falha ao atualizar a partida.',
+  );
+}
+
+export function upsertRanking(data: {
+  tournamentId: number;
+  athleticsId: number;
+  totalPoints: number;
+  goldCount: number;
+  silverCount: number;
+  bronzeCount: number;
+}) {
+  return apiFetch<RankingFromApi>(
+    '/olympic-ranking',
+    { method: 'POST', body: JSON.stringify(data) },
+    'Falha ao salvar o ranking.',
+  );
 }
 
 export const SPORT_GENDER_LABEL: Record<SportFromApi['gender'], string> = {

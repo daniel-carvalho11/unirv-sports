@@ -76,6 +76,16 @@ npm run dev    # aplica migrations pendentes, gera o Prisma Client e sobe API (3
 
 `Ctrl+C` encerra os dois. Se um deles cair, o outro também é encerrado.
 
+### Demonstração (cenário local)
+
+```bash
+cd apps
+npm run demo           # recria o cenário de demonstração e sobe tudo
+npm run demo:simular   # (outro terminal) simula lances no jogo ao vivo
+```
+
+Roteiro completo em [`DEMO.md`](DEMO.md).
+
 ### Scripts disponíveis (rodar dentro de `apps/`)
 
 | Script | O que faz |
